@@ -1,0 +1,13 @@
+{
+    "KPlugin": {
+        "Id": "line-shadow-attention",
+        "Name": "LINE shadow attention fix",
+        "Description": "Clears 'demands attention' on LINE (Wine) shadow windows so the taskbar icon only turns orange for real notifications.",
+        "Version": "1.0",
+        "License": "MIT",
+        "EnabledByDefault": false
+    },
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js",
+    "KPackageStructure": "KWin/Script"
+}
