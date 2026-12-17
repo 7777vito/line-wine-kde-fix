@@ -6,6 +6,7 @@
 2. Emoji 無法顯示的解法（本專案實測）
 3. LINE 視窗陰影／邊框穿透的修正程式 `line_strip_fixer`（本專案原創，原始碼見 `line_strip_fixer.c`）
 4. KWin 規則、除錯方法與已知限制
+5. Plasma **Wayland** + `kron4ek-wine-11.21` 環境的差異與額外修正（第四節，含一鍵安裝 `install.sh`）
 
 > 狀態：以下步驟在作者環境實測有效。標示「未驗證」的部分只是推測或尚未完整測試。
 
@@ -121,6 +122,8 @@ done
 2. 複製到 Bottle 的 `drive_c/windows/Fonts/`。
 3. 完整關閉 LINE（包含背景程序）後重新啟動。
 
+> **Wayland + kron4ek-wine-11.21 環境：** 直接放入 OpenMoji TTF 無效，需改名為「Segoe UI Emoji」並移除彩色表格，只能顯示黑白 emoji，詳見下方第四節。
+
 > 若仍不顯示，可嘗試在 Wine 登錄檔 `HKEY_LOCAL_MACHINE\Software\Microsoft\Windows NT\CurrentVersion\Fonts` 註冊該字型（未驗證是否必要）。另一種常見做法是放入 Windows 的 `seguiemj.ttf`（Segoe UI Emoji），但該字型有授權限制，不能隨本倉庫散布。
 
 ---
@@ -171,6 +174,8 @@ x86_64-w64-mingw32-gcc line_strip_fixer.c -o line_strip_fixer.exe -mwindows -lus
 
 把 `line_strip_fixer.exe` 複製到 Bottle 的 `drive_c/`。
 
+> **Wayland + kron4ek-wine-11.21 環境：** 修正程式改由 LINE 啟動腳本自動啟動、KWin 規則的視窗類別是 `line.exe`（不是 `steam_proton`），並另需一支 KWin 腳本避免工作列圖示一直變橘色，詳見下方第四節。
+
 ### 使用方式（手動啟動）
 
 本專案採用**手動啟動**，方便隨時開關：
@@ -207,6 +212,126 @@ xprop -id <視窗ID> | grep _NET_WM_STATE            # 不應再有 ABOVE / STAY
 
 ---
 
+## 四、Plasma Wayland + kron4ek-wine-11.21 環境補充
+
+> 此節記錄在下表環境照第二、三節操作時遇到的差異與修正，均已實測。
+
+> **一鍵安裝：** 執行 `./install.sh` 即可完成本節的字型、修正程式、Bottles 程式項目、KWin 規則與 KWin 腳本，可重複執行。之後完全重新啟動 LINE。以下為各步驟的說明。
+
+### 測試環境
+
+| 項目 | 內容 |
+|---|---|
+| 系統 | Kubuntu 26.04.1 LTS（Linux 7.0），KDE Plasma 6.6.7，**Wayland 工作階段**（LINE 經由 XWayland 執行） |
+| Bottles | 63.2，Flatpak 版（`com.usebottles.bottles`） |
+| Runner | `kron4ek-wine-11.21-amd64`（DXVK 3.1.1、VKD3D-Proton 3.1，Windows 10，win64） |
+| LINE | 26.4.2.3955 |
+| CPU / GPU | AMD Ryzen 7 PRO 6850U，Radeon 680M 內顯 |
+
+### 環境差異
+
+| 項目 | 此環境 | 第二、三節的環境 |
+|---|---|---|
+| 工作階段 | KDE Plasma **Wayland**（LINE 經由 XWayland 執行） | X11 |
+| Runner | `kron4ek-wine-11.21-amd64` | kron4ek-wine-proton-11.0 系列 |
+| Bottle 名稱 | `Line` | — |
+| LINE 視窗類別（`WM_CLASS`） | `line.exe` | `steam_proton` |
+
+### Emoji：改名為 Segoe UI Emoji 的黑白 OpenMoji
+
+照第二節直接放入 OpenMoji TTF 無效，排查過程：
+
+| 嘗試 | 結果 | 原因 |
+|---|---|---|
+| 放入 `OpenMoji-color-glyf_colr_0.ttf` | 方框 | Wine 未註冊該字型，且 LINE（Qt 6.6）只會用名為「Segoe UI Emoji」的字型顯示 emoji |
+| 改名為「Segoe UI Emoji」並註冊 | 有空白但無圖 | COLR 字型的基本字符是不可見的佔位符，圖案在彩色圖層；LINE 在 Wine 下走彩色繪製路徑卻畫不出來 |
+| 基本字符補上黑白輪廓（保留彩色圖層） | 仍空白 | 字型有彩色表格時 LINE 仍走彩色路徑 |
+| **移除彩色表格（COLR/CPAL）** | **黑白 emoji 正常顯示** | LINE 改用一般輪廓繪製 |
+
+結論：此 Runner 下無法顯示彩色 emoji，只能用黑白版。
+
+作法：
+
+1. 從 [OpenMoji releases](https://github.com/hfg-gmuend/openmoji/releases) 下載 `openmoji-font.zip`（實測 17.0.0），解壓出 `OpenMoji-color-glyf_colr_0.ttf` 與 `OpenMoji-black-glyf.ttf`。
+2. 產生字型（需要 `fonttools`，例如 `python3 -m venv venv && venv/bin/pip install fonttools`）：
+
+```bash
+venv/bin/python make_seguiemj.py \
+  OpenMoji-color-glyf_colr_0.ttf OpenMoji-black-glyf.ttf seguiemj.ttf
+```
+
+3. 複製到 Bottle：`cp seguiemj.ttf <Bottle>/drive_c/windows/Fonts/seguiemj.ttf`
+4. 在 Wine 登錄檔註冊（此環境必要，Wine 不會自動註冊放進 Fonts 的字型）：
+   `HKLM\Software\Microsoft\Windows NT\CurrentVersion\Fonts` → `"Segoe UI Emoji (TrueType)"="seguiemj.ttf"`
+5. 完全結束 Bottle 的程序（只關 LINE 視窗不夠，Wine 只在啟動時讀取字型清單）後重新啟動 LINE。
+
+> 字型內容仍是 OpenMoji（CC BY-SA 4.0），只改了字型名稱，不是微軟的 Segoe UI Emoji。
+
+### 修正程式：由啟動腳本自動啟動
+
+- 加入 Bottles「Programs」可用指令：`flatpak run --command=bottles-cli com.usebottles.bottles add -b Line -n line_strip_fixer -p <Bottle>/drive_c/line_strip_fixer.exe`
+- **登錄檔 `HKCU\...\CurrentVersion\Run` 無效**：Wine 只在完整開機（wineboot）時處理 Run 機碼，Bottles 平常啟動不會觸發。
+- 改在 LINE 的啟動腳本（`.desktop` 的 `Exec` 指向的腳本）中，於啟動 LINE 的同時在背景啟動修正程式：
+
+```bash
+(
+    sleep 5   # 讓 LINE 先啟動 wineserver
+    flatpak run --command=bottles-cli \
+        com.usebottles.bottles run -p line_strip_fixer -b Line
+) >/dev/null 2>&1 &
+
+flatpak run --command=bottles-cli \
+    com.usebottles.bottles run -p LineLauncher -b Line
+```
+
+修正程式本身會等待 LINE（最多 120 秒）、LINE 結束約 3 秒後自動結束，且有互斥鎖，重複啟動也只有一份。
+
+### KWin 視窗規則：類別是 `line.exe`
+
+第三節的規則在此環境要把視窗類別改成 `line.exe`（完全符合），其餘相同（標題正規表示式 `^\s*$`；強制略過切換器、工作列、頁面程式）。也可直接執行 `line-shadow-rule.sh` 建立。
+
+### 工作列圖示一直是橘色（demands attention）
+
+**症狀：** 套用修正程式後，只要開啟 LINE 視窗，工作列的 LINE 圖示就一直是橘色（和收到新訊息時一樣）。
+
+**根因：** 這是修正程式的副作用。陰影視窗轉為受管理後，Wine 把它們建立成：
+
+- 類型 `_NET_WM_WINDOW_TYPE_DIALOG`（有擁有者的 popup）
+- `WM_TRANSIENT_FOR` 指向 LINE 主視窗
+- `_NET_WM_USER_TIME = 0`（不要啟用我）
+
+KWin 顯示一般類型（非工具列、Dock 等特殊類型）的視窗卻沒有啟用它時，會標記「需要注意」；這些陰影視窗附屬於 LINE 主視窗，所以標記顯示在 LINE 的工作列圖示上。LINE 每次從系統匣開啟都會重新建立主視窗與 8 個陰影視窗，所以每次都會再出現。
+
+**修正：** KWin 腳本 `line-shadow-attention/`，只清除 LINE 陰影視窗（類別 `line.exe`、標題為空、寬或高 ≤ 32 像素）的「需要注意」，LINE 主視窗與聊天視窗的新訊息通知不受影響。
+
+```bash
+cp -r line-shadow-attention ~/.local/share/kwin/scripts/
+kwriteconfig6 --file kwinrc --group Plugins --key line-shadow-attentionEnabled true
+qdbus6 org.kde.KWin /KWin reconfigure
+```
+
+可在「系統設定 → 視窗管理 → KWin 指令稿」中關閉。
+
+**試過但無效的作法：**
+
+| 作法 | 結果 |
+|---|---|
+| KWin 規則「接受焦點 = 否」 | 仍是橘色（標記與焦點無關） |
+| KWin 規則「防止竊取焦點 = 無」 | 仍是橘色 |
+| KWin 規則強制視窗類型為「工具列」 | 仍是橘色 |
+| 修正程式呼叫 `FlashWindowEx(FLASHW_STOP)` 清除 | 不可行：Wine 11.6 的 `NtUserFlashWindowEx` 不處理其他程序的視窗 |
+| 修正程式移除陰影視窗的擁有者 | 不可行：Wine 只在建立 X 視窗時設定 `WM_TRANSIENT_FOR`，之後不會移除 |
+
+### 驗證
+
+```bash
+xwininfo -root -tree | grep '"line.exe"'            # 陰影視窗約 11 像素寬
+xwininfo -id <視窗ID> | grep -i override            # 應為 Override Redirect State: no
+xprop -id <視窗ID> _NET_WM_STATE                    # 應有 SKIP_TASKBAR、SKIP_PAGER、_KDE_NET_WM_STATE_SKIP_SWITCHER，且沒有 DEMANDS_ATTENTION
+```
+
+---
+
 ## 已知問題與限制
 
 - **Wayland 驅動下 LINE 的 media 視窗異常**（出現大量輪廓不同的 UI 視窗）。Wine 的 Wayland 驅動對多子視窗與彈出視窗仍有已知缺陷，未來版本可能改善。
@@ -214,11 +339,13 @@ xprop -id <視窗ID> | grep _NET_WM_STATE            # 不應再有 ABOVE / STAY
 - 點擊聊天室圖片時預覽視窗曾出現全白，作者環境未留下完整的解法紀錄。
 - 修正程式只針對 `line.exe` 的存活決定結束時機；若 LINE 的執行檔名稱改變需要同步調整原始碼。
 - `kron4ek-wine` 11.20 在既有前綴上初始化失敗（`run_wineboot` 錯誤），原因未確定。
+- `kron4ek-wine-11.21` 下無法顯示彩色 emoji，只能用黑白版（見第四節）。
 
 ## 出處與授權
 
 - 自簽名簽章繞過方法：sonyandy123，巴哈姆特討論串（連結見上）。本倉庫僅用自己的文字整理，原文與圖片的著作權屬原作者；公開前建議向原作者確認轉載方式。
 - Emoji 解法、視窗穿透分析與 `line_strip_fixer`：本專案作者在排查中取得，非上述文章內容。
+- 第四節與 `install.sh`、`make_seguiemj.py`、`line-shadow-rule.sh`、`line-shadow-attention/`：在 Plasma Wayland + kron4ek-wine-11.21 環境實測後加入。Emoji 字型內容為 OpenMoji（CC BY-SA 4.0）。
 - 視窗修正思路參考：Fusion 360 Linux 專案對 `WS_EX_APPWINDOW` 的處理，以及 WineHQ bug 60191 對 owned tool window 的描述。
 - 授權請依你的倉庫設定（例如 MIT）自行加入 `LICENSE`。
 
